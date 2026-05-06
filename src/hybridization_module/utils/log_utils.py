@@ -6,12 +6,20 @@ from hybridization_module.model.config import LoggingConfiguration
 from hybridization_module.model.shared_enums import LogType
 from hybridization_module.model.shared_types import LogTypeInformation
 
+_HM_LOG_LEVEL_NAMES = {
+    "DEBUG" : "DEBG",
+    "INFO" : "INFO",
+    "WARNING" : "WARN",
+    "ERROR" : "ERRR",
+    "CRITICAL" : "CRIT"
+}
+
 _HM_LOG_COLORS = {
-    "DEBUG" : "cyan",
-    "INFO" : "green",
-    "WARNING" : "yellow",
-    "ERROR" : "red",
-    "CRITICAL" : "bold_red"
+    _HM_LOG_LEVEL_NAMES["DEBUG"] : "cyan",
+    _HM_LOG_LEVEL_NAMES["INFO"] : "green",
+    _HM_LOG_LEVEL_NAMES["WARNING"] : "yellow",
+    _HM_LOG_LEVEL_NAMES["ERROR"] : "red",
+    _HM_LOG_LEVEL_NAMES["CRITICAL"] : "bold_red"
 }
 
 
@@ -81,5 +89,9 @@ def configure_logging(log_config: LoggingConfiguration) -> None:
     if log_config.file_log_type != LogType.NONE:
         log_file_handler = _setup_file_handler(log_config.file_log_type, log_config.filename)
         handlers.append(log_file_handler)
+
+    old_level_map = logging.getLevelNamesMapping()
+    for old_name, new_name in _HM_LOG_LEVEL_NAMES.items():
+        logging.addLevelName(old_level_map[old_name], new_name)
 
     logging.basicConfig(level=logging.DEBUG, handlers=handlers)
