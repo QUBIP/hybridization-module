@@ -1,13 +1,9 @@
-#kdfix/interface/interface_etsi004.py
-
 
 import collections
 import logging
 import uuid
 
-from hybridization_module.hybridization_functions.hmac import hmac_kdf
-from hybridization_module.hybridization_functions.xorhmac import xorhmac_kdf
-from hybridization_module.hybridization_functions.xoring import xoring_kdf
+from hybridization_module.hybridization.hybridization import hybridize_keys
 from hybridization_module.key_generation.key_source_factory import KeySourceFactory
 from hybridization_module.key_generation.key_source_interface import KeySource
 from hybridization_module.key_generation.key_source_threads import (
@@ -219,52 +215,19 @@ class Etsi004Session:
         key_operation_handler = KeySourceOperationHandler()
         key_operation_handler.start_threads(self.session_id, list(self.key_sources.values()), KeySourceOperation.GET_KEY, ())
         results = key_operation_handler.get_results()
+        log.debug("Fetched key dict: %s", results)
 
-        # If no keys were fetched, return an error
-        if not results:
-            log.error("Failed to fetch any keys from sources. Aborting operation")
-            return {"status": 1, "message": "Failed to fetch any keys from sources"}
-
+        # Check if it meets the requirements set in the OPEN_CONNECT
         if not self._do_results_meet_requirements(list(results.keys())):
             log.error("Failed to fetch enough keys to meet the following requirements %s.", dict(self.key_gen_requirements))
             return {"status": 1, "message": "Failed to fetch the required keys from the sources."}
 
-        log.debug("Fetched key dict: %s", results)
-        keys = list(results.values())
+        # Even if it meets the requirements, the module cannot return key without key_sources.
+        if not results:
+            log.error("Failed to fetch any keys from sources. Aborting operation")
+            return {"status": 1, "message": "Failed to fetch any keys from sources"}
 
-        # There cannot be hybridization if there was only one key
-        if len(keys) < 2:
-            key_buffer = list(keys[0])
-
-            if len(key_buffer) > self.qos.key_chunk_size:
-                key_buffer = key_buffer[:self.qos.key_chunk_size]
-
-            log.info("Only one key was generated, no hibridization is required.")
-            log.debug("Hybrid Key: %s", key_buffer)
-            return {"status": 0, "key_buffer": key_buffer}
-
-        if not all(isinstance(key, bytes) for key in keys):
-            raise TypeError("All keys must be bytes.")
-
-        log.info("Key generation completed, starting key hybridization proccess using %s.", self.hybrid_method)
-
-        keys.sort() # We do this to ensure the order of the keys is the same in both modules.
-
-        if self.hybrid_method == HybridizationMethod.XOR:
-            hybrid_key = xoring_kdf(keys, self.qos.key_chunk_size)
-        elif self.hybrid_method == HybridizationMethod.HMAC:
-            hybrid_key = hmac_kdf(keys)
-        elif self.hybrid_method == HybridizationMethod.XORHMAC:
-            hybrid_key = xorhmac_kdf(keys, self.qos.key_chunk_size)
-        else:
-            return {"status": 1, "message": "Unknown hybrid method"}
-
-        # Truncate the hybrid key to the specified chunk_size
-        if len(hybrid_key) > self.qos.key_chunk_size:
-            hybrid_key = hybrid_key[:self.qos.key_chunk_size]
-
-        # Respond with the hybrid key
-        log.info("Keys successfully hybridazed using %s.", self.hybrid_method)
+        hybrid_key = hybridize_keys(list(results.values()), self.hybrid_method, self.qos.key_chunk_size)
         log.debug("Hybrid Key: %s", list(hybrid_key))
 
         return {"status": 0, "key_buffer": list(hybrid_key)}

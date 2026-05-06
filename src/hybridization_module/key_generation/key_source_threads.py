@@ -39,6 +39,9 @@ def _handle_get_key_thread(source: KeySource, session_id: str, results_dict: dic
         result = source.get_key()
         log.info("Obtained key from source %s of session %s.", source_id, session_id)
 
+        if not isinstance(result, bytes):
+            raise TypeError("The source returned %s instead of bytes", type(result))
+
         with results_lock:
             results_dict[source_id] = result
 
