@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict
 
-from hybridization_module.model.shared_enums import PeerSessionType
+from hybridization_module.model.shared_enums import KeyExtractionAlgorithm, PeerSessionType
 
 
 class NetworkAddress(BaseModel):
@@ -28,6 +28,10 @@ class PeerSessionReference(BaseModel):
 
     type: PeerSessionType
     id: str
+
+    @staticmethod
+    def get_key_exchange_session_id(key_algorithm: KeyExtractionAlgorithm, appearance_index: int, hybrid_ksid: str) -> str:
+        return f"{key_algorithm}-{appearance_index}-{hybrid_ksid}"
 
 class LogTypeInformation(BaseModel):
     model_config = ConfigDict(frozen=True)

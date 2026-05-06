@@ -14,6 +14,7 @@ from hybridization_module.key_generation.key_source_threads import (
     handle_get_key_thread,
     handle_open_connect_thread,
 )
+from hybridization_module.key_generation.sources.classic_dh_source import ClassicDiffieHellmanSource
 from hybridization_module.key_generation.sources.pqc_source import PQCSource
 from hybridization_module.key_generation.sources.qkd_source import QKDSource
 from hybridization_module.model.config import GeneralConfiguration, PeerInfo
@@ -101,6 +102,14 @@ class Etsi004Session:
                     role=connection_role,
                     kem_algorithm=key_algorithm,
                     kem_appearance_index=algorithm_appearances[key_algorithm]
+                )
+
+            elif key_type == KeyType.CLASSIC_DIFFIE_HELLMAN:
+                key_source = ClassicDiffieHellmanSource(
+                    peer_manager=peer_manager,
+                    peer_address=peer.address,
+                    role=connection_role,
+                    appearance_index=algorithm_appearances[key_algorithm]
                 )
 
             else:

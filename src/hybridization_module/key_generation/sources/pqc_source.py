@@ -65,8 +65,6 @@ class PQCSource(KeySource):
         if self.sig_algorithm:
             log.debug("Digital Signature Mechanism=%s", self.sig_algorithm)
 
-        self.public_key = None
-
     @classmethod
     def get_key_type(cls) -> KeyType:
         return KeyType.PQC
@@ -82,8 +80,8 @@ class PQCSource(KeySource):
         Starts the socket connection between the peers so that they can exchange PQC information.
         """
 
-        peer_session_id = f"{self.kem_algorithm}-{self.kem_appearance_index}-{hybrid_ksid}"
-        peer_session_ref = PeerSessionReference(type=PeerSessionType.PQC, id=peer_session_id)
+        peer_session_id = PeerSessionReference.get_key_exchange_session_id(self.kem_algorithm, self.kem_appearance_index, hybrid_ksid)
+        peer_session_ref = PeerSessionReference(type=PeerSessionType.KEY_EXCHANGE, id=peer_session_id)
         self.secure_socket = self.peer_manager.connect_peer(peer_session_ref, self.role, self.peer_address)
         self.key_stream_id = hybrid_ksid
 

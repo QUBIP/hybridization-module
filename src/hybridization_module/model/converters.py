@@ -46,4 +46,7 @@ KEY_ALGORITHM_TO_KEY_TYPE = {
     KeyExtractionAlgorithm.FRODO_KEM_640_SHAKE: KeyType.PQC,
     KeyExtractionAlgorithm.FRODO_KEM_976_SHAKE: KeyType.PQC,
     KeyExtractionAlgorithm.FRODO_KEM_1344_SHAKE: KeyType.PQC,
+
+    ### Classic ###
+    KeyExtractionAlgorithm.DIFFIE_HELLMAN: KeyType.CLASSIC_DIFFIE_HELLMAN
 }

@@ -38,13 +38,16 @@ class ConnectionRole(StrEnum):
 class PeerSessionType(Enum):
     BLINK = 0  # Special command that just makes the peer session server do a roundtrip so it can stop
     SHARE_KSID = 1
-    PQC = 2
+    KEY_EXCHANGE = 2
+
 
 ## Key sources
 
 class KeyType(StrEnum):
     QKD = "QKD"
     PQC = "PQC"
+    CLASSIC_DIFFIE_HELLMAN = "DH"
+
 
 ## Query parameters
 
@@ -102,3 +105,7 @@ class KeyExtractionAlgorithm(CaseInsensitiveStrEnum):
     FRODO_KEM_640_SHAKE = "FrodoKEM-640-SHAKE"
     FRODO_KEM_976_SHAKE = "FrodoKEM-976-SHAKE"
     FRODO_KEM_1344_SHAKE = "FrodoKEM-1344-SHAKE"
+
+    #### Classic ####
+
+    DIFFIE_HELLMAN = "Diffie-Hellman"
