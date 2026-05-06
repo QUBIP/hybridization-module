@@ -4,6 +4,7 @@ import json
 import logging
 import socket
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from hybridization_module.model.config import GeneralConfiguration, PeerInfo
@@ -120,10 +121,16 @@ class Etsi004Server():
                     log.info("Connection closed by AGENT at %s", addr)
                     break
 
+                start = time.perf_counter()
                 # Handle the received data (assuming JSON requests)
                 try:
                     request = json.loads(data.decode('utf-8'))
                     response = self._process_request(request)
+
+                    time_elapsed = (time.perf_counter()-start)*1000
+                    if "command" in request:
+                        log.info("%s operation took a total of %s ms", request["command"], time_elapsed)
+
                 except json.JSONDecodeError:
                     response = {"status" : "error", "message" : "Invalid JSON received"}
 

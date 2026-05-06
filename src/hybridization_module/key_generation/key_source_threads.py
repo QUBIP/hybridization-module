@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from typing import Callable
 
 from hybridization_module.key_generation.key_source_interface import KeySource
@@ -19,6 +20,7 @@ def _handle_open_connect_thread(
     qos: OpenConnectQos,
 ) -> None:
 
+    start_time = time.perf_counter()
     source_id = source.get_id()
     try:
         log.info("Attempting to OPEN CONNECT source %s of session %s...", source_id, session_id)
@@ -28,11 +30,15 @@ def _handle_open_connect_thread(
         with results_lock:
             results_dict[source_id] = True
 
+        time_elapsed = (time.perf_counter()-start_time)*1000
+        log.info("OPEN CONNECT for source %s took %s ms", source_id, time_elapsed)
+
     except Exception as e:
         log.error("Failed OPEN CONNECT source %s of session %s: %s", source_id, session_id, e)
 
 def _handle_get_key_thread(source: KeySource, session_id: str, results_dict: dict[str, bytes], results_lock: threading.Lock) -> None:
 
+    start_time = time.perf_counter()
     source_id = source.get_id()
     try:
         log.info("Attempting to GET KEY from source %s of session %s...", source_id, session_id)
@@ -45,16 +51,24 @@ def _handle_get_key_thread(source: KeySource, session_id: str, results_dict: dic
         with results_lock:
             results_dict[source_id] = result
 
+        time_elapsed = (time.perf_counter()-start_time)*1000
+        log.info("GET KEY for source %s took %s ms", source_id, time_elapsed)
+
     except Exception as e:
         log.error("Failed GET KEY from source %s of session %s: %s", source_id, session_id, e)
 
 def _handle_close_thread(source: KeySource, session_id: str, results_dict: dict[str, bytes], results_lock: threading.Lock) -> None:
 
+    start_time = time.perf_counter()
     source_id = source.get_id()
     try:
         log.info("Attempting to CLOSE source %s of session %s...", source_id, session_id)
         source.close()
         log.info("Source %s of session %s closed.", source_id, session_id)
+
+        time_elapsed = (time.perf_counter()-start_time)*1000
+        log.info("CLOSE for source %s took %s ms", source_id, time_elapsed)
+
     except Exception as e:
         log.error("Failed to CLOSE source %s of session %s: %s", source_id, session_id, e)
 
