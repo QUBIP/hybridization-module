@@ -85,6 +85,7 @@ class PeerToPeerConnectionManager(PeerConnectionManager):
                 log.debug("Found a socket matching the type %s and id %s.", session_ref.type, session_ref.id)
                 secure_socket = self._unclaimed_sockets.pop(session_ref)
 
+                secure_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 secure_socket.settimeout(self.timeout)
                 secure_socket.sendall("ok".encode())
                 log.info("Peer session %s established with %s.", session_ref, secure_socket.getpeername())
@@ -105,10 +106,12 @@ class PeerToPeerConnectionManager(PeerConnectionManager):
 
         raw_socket = socket.create_connection(target.to_tuple())
         secure_socket = self._client_ssl_context.wrap_socket(raw_socket, server_hostname=target.host)
+        secure_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         secure_socket.settimeout(self.timeout)
 
         log.debug("Sending server peer reference to server: %s", message)
         secure_socket.sendall(encoded_message)
+        log.debug("Peer reference sent successfully, waiting until the peer claims the connection.")
         secure_socket.recv(256)
 
         log.info("Peer session %s established with %s.", session_ref, target)
