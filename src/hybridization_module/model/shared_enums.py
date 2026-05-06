@@ -1,8 +1,7 @@
 from enum import Enum, StrEnum
 from typing import Self
 
-## Base classes
-
+## Base classes ##
 
 class CaseInsensitiveStrEnum(StrEnum):
     @classmethod
@@ -17,7 +16,7 @@ class CaseInsensitiveStrEnum(StrEnum):
 
         return None
 
-## Configuration
+## Configuration ##
 
 class LogType(CaseInsensitiveStrEnum):
     NONE = "NONE"
@@ -27,7 +26,7 @@ class LogType(CaseInsensitiveStrEnum):
     ERROR = "ERROR"
 
 
-## Connection coordinaton
+## Connection coordinaton ##
 
 
 class ConnectionRole(StrEnum):
@@ -41,7 +40,7 @@ class PeerSessionType(Enum):
     KEY_EXCHANGE = 2
 
 
-## Key sources
+## Key sources ##
 
 class KeyType(StrEnum):
     QKD = "QKD"
@@ -49,7 +48,7 @@ class KeyType(StrEnum):
     CLASSIC_DIFFIE_HELLMAN = "DH"
 
 
-## Query parameters
+## Query parameters ##
 
 
 class HybridizationMethod(CaseInsensitiveStrEnum):
@@ -109,3 +108,19 @@ class KeyExtractionAlgorithm(CaseInsensitiveStrEnum):
     #### Classic ####
 
     DIFFIE_HELLMAN = "Diffie-Hellman"
+
+
+## API Status Codes ##
+
+class Etsi004V2_1Status(Enum): # noqa: N801
+
+    UNKNOWN_ERROR = -1
+    SUCCESSFUL = 0
+    PEER_NOT_CONNECTED = 1
+    GK_INSUFFICIENT_KEY = 2
+    GK_PEER_APP_NOT_CONNECTED = 3
+    NO_QKD_AVAILABLE = 4
+    OC_KSID_IN_USE = 5
+    TIMEOUT_ERROR = 6
+    OC_QOS_COULD_NOT_BE_MET = 7
+    GK_METADATA_SIZE_INSUFFICIENT = 8

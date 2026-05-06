@@ -3,6 +3,7 @@
 import json
 import logging
 import socket
+import time
 from uuid import uuid4
 
 from hybridization_module.key_generation.key_source_interface import KeySource
@@ -12,7 +13,7 @@ from hybridization_module.model.requests import (
     OpenConnectRequest,
     OpenConnectUriParameters,
 )
-from hybridization_module.model.shared_enums import KeyType
+from hybridization_module.model.shared_enums import Etsi004V2_1Status, KeyType
 from hybridization_module.model.shared_types import NetworkAddress
 from hybridization_module.utils.key_formatting import key_to_bytes
 
@@ -22,35 +23,25 @@ class QKDSource(KeySource):
     def __init__(self,
         uri_params: OpenConnectUriParameters,
         qkd_node_address: NetworkAddress,
-        mock_qkd: bool = False
     ) -> None:
-        """Initialize the QKD KMS connection using the node IP from the provided configuration.
+        """Initialize the QKD source preparing everything to send ETSI QKD 004 requests to the key provider.
 
         Args:
-            hybrid_oc_request (OpenConnectRequest): The OPEN_CONNECT request the hybrid module originally received.
             uri_params (OpenConnectUriParameters): The parameters extracted from the uris of the open connect
             qkd_node_address (NetworkAddress): The network address of the sever that will provide qkd key.
-            mock_qkd (bool, optional): Whether to use a mock QKD module. Defaults to False.
         """
         self.id: str = f"{self.get_key_type()}-{uuid4()}"
         log.debug("Initializing QKD source with id: %s", self.id)
 
-
-        self.kms_socket = None
         self.qkd_node_address: NetworkAddress = qkd_node_address
-        self.mock_qkd: bool = mock_qkd
         self.qkd_ksid: str = ""
+        self.get_key_index: int = 0
+
+        self.source_node = uri_params.source_uuid
+        self.destination_node = uri_params.destination_uuid
+
         log.debug("Configuration loaded:")
-
-        self.source = f"qkd://Application1@{uri_params.source_uuid}"
-        self.destination = f"qkd://Application4@{uri_params.destination_uuid}"
-
-        log.debug("mock_qkd=%s", self.mock_qkd)
-        if self.mock_qkd:
-            from hybridization_module.key_generation.key_emulation import MockQKDStack
-            self.mock_kms_stack = MockQKDStack()
-        else:
-            log.debug("node_address=%s", self.qkd_node_address)
+        log.debug("node_address=%s", self.qkd_node_address)
 
     @classmethod
     def get_key_type(cls) -> KeyType:
@@ -59,66 +50,67 @@ class QKDSource(KeySource):
     def get_id(self) -> str:
         return self.id
 
-    def _connect_socket_kms(self) -> bool:
-        """
-        Connect the socket connection to the KMS node.
+    ### Supporting methods ###
 
-        Returns:
-            bool: True if the connection is established successfully, False otherwise.
+    def _send_request_to_kms(self, request: dict, timeout: int = 10) -> dict:
         """
-
-        try:
-            self.kms_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.kms_socket.connect(self.qkd_node_address.to_tuple())
-            log.debug("Connected with QKD socket.")
-            return True
-        except Exception as e:
-            log.error("Error with connection to QKD socket: %s", e)
-            return False
-
-    def _close_socket(self) -> None:
-        """
-        Close the current KMS socket connection.
-        """
-
-        # Close the socket connection if it exists
-        if self.kms_socket:
-            self.kms_socket.close()
-
-    def open_connect(self, hybrid_ksid: str, qos: OpenConnectQos, timeout: int = 10) -> None:
-        """
-        Connects to the KMS node and sends a request to open a connection.
+        Sends the request to the QKD Key management system,
+        waits for its reponse and returns it in JSON format.
 
         Args:
-            hybrid_ksid (str) : The key_stream_id of the connection between hybridization modules.
-            qos (OpenConnectQos): The quality of service the source has to meet.
-            timeout (int): Maximum number of seconds can be functioning before giving a timeout error.
+            request (dict): A ETSI QKD 004 request in dictionary that can be parsed dto JSON.
+            timeout (int, optional): The connection timeout. Defaults to 10.
 
         Returns:
-            str: The 'key_stream_id' received from the KMS.
+            dict: The JSON that was received as response to the request.
+        """
+
+        # Connect to the KMS socket
+        kms_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        kms_socket.settimeout(timeout)
+
+        try:
+            kms_socket.connect(self.qkd_node_address.to_tuple())
+            log.debug("Connected with QKD socket.")
+        except Exception as e:
+            log.error("Error with connection to QKD socket: %s", e)
+            raise QkdError("Unable to establish connection to the KMS node.") from e
+
+        # Send request and receive response
+        with kms_socket:
+            kms_socket.sendall(json.dumps(request).encode("utf8"))
+            response = kms_socket.recv(65057)
+            log.debug("Received the following data from KMS %s", response)
+
+        # Analyse the reponse
+        if not response:
+            log.error("Received empty response from QKD stack.")
+            raise QkdError("Received empty response from QKD stack.")
+
+        try:
+            response_data = json.loads(response.decode("utf8"))
+        except json.JSONDecodeError as e:
+            log.error("Failed to decode JSON response from QKD stack: %s", e)
+            raise QkdError("Failed to decode JSON response") from e
+
+        return response_data
+
+    ### Open Connect ###
+
+    def open_connect(self, hybrid_ksid: str, qos: OpenConnectQos, timeout: int = 10) -> None:
+        """Implements the open_connect() method from KeySource (See parameter documentation there)
+
+        Sends an ETSI QKD 004 OPEN_CONNECT request operation to the QKD key provider so it can
+        start extracting key for the QKD source.
 
         Raises:
-            ValueError: If the connection to the KMS is not established successfully.
-
+            QkdError: If the key extraction process could not start successfully.
         """
-        if self.mock_qkd:
-            # Use the mock QKD stack
-            try:
-                log.debug("Mocking OPEN CONNECT")
-                self.qkd_ksid = self.mock_kms_stack.open_connect(qos.key_chunk_size)
-            except Exception as e:
-                log.error("Error mocking OPEN CONNECT: %s", e)
-                raise e
 
-        # Step 1: Open socket connection
-        if not self._connect_socket_kms():
-            raise QkdError("Unable to establish connection to the KMS node.")
-
-        # Step 2: Prepare the OPEN_CONNECT request
-
+        # Prepare the OPEN_CONNECT request
         qkd_request = OpenConnectRequest(
-            source=self.source,
-            destination=self.destination,
+            source=f"qkd://{hybrid_ksid}_1@{self.source_node}",
+            destination=f"qkd://{hybrid_ksid}_2@{self.destination_node}",
             qos=qos.model_copy(deep=True)
         )
 
@@ -128,74 +120,47 @@ class QKDSource(KeySource):
         }
         log.debug("Built OPEN CONNECT Request for QKD stack: %s", open_connect_request)
 
-        try:
-            # Step 3: Send OPEN_CONNECT request to the node
-            self.kms_socket.sendall(json.dumps(open_connect_request).encode("utf8"))
+        # Send the request and receive the response
+        response = self._send_request_to_kms(open_connect_request, timeout)
+        log.info("Received OPEN CONNECT response from QKD stack: %s", response)
 
-            # Step 4: Receive response from
-            response = self.kms_socket.recv(65057)
-
-            if not response:
-                raise QkdError("Received empty response from QKD stack.")
-
-            response_data = json.loads(response.decode("utf8"))
-            log.info("Received OPEN CONNECT response from QKD stack: %s", response_data)
-
-        except json.JSONDecodeError as e:
-            log.error("Failed to decode JSON response from QKD stack: %s", e)
-            raise QkdError("Failed to decode JSON response") from e
-        except Exception as e:
-            log.error("Error during QKD OPEN CONNECT request: %s", e)
-            raise QkdError("Error during QKD request") from e
-        finally:
-            # Step 5: Ensure the socket is closed
-            self._close_socket()
-
-        # Step 6: Check the status in the response
-        status = response_data.get('status', -1)
-        if status != 0:
+        # Check the status in the response
+        status = Etsi004V2_1Status(response.get("status", -1))
+        if status != Etsi004V2_1Status.SUCCESSFUL:
             # Handle the error based on the status code
             check_status(status)
 
-        # Step 7: Extract the key_stream_id from the response
-        self.qkd_ksid = response_data.get('key_stream_id', None)
+        # Extract the key_stream_id from the response
+        self.qkd_ksid = response.get("key_stream_id", None)
         if not self.qkd_ksid:
+            log.error("The response does not have a key_stream_id that identifies the connection.")
             raise QkdError("ERROR in the OPEN_CONNECT response: No key_stream_id found")
 
         log.debug("OPEN CONNECT completed. Obtained qkd ksid: %s", self.qkd_ksid)
 
-    def get_key(self, retries: int = 5, timeout: int = 10) -> bytes:
-        """
-        Makes a GET_KEY request to the QKD node to obtain a key.
+    ### Get Key ###
 
-        Args:
-            retries (int): Number of retries in the case of errors (Timeout errors do not count).
-            timeout (int): Maximum number of seconds this method can be functioning before giving a timeout error.
-        Returns:
-            bytes: The qkd key
+    def get_key(self, retries: int = 5, timeout: int = 10) -> bytes:
+        """Implements the get_key() method from KeySource (See parameter documentation there)
+
+        Sends an ETSI QKD 004 GET_KEY request operation to the QKD key provider and returns the key
+        received as a response.
 
         Raises:
-            ValueError: Si no se puede obtener la clave.
+            QkdError: If it is not possible to obtain key in the given timeout.
         """
-        if self.mock_qkd:
-            # Use the mock QKD stack
-            try:
-                log.debug("Mocking GET KEY")
-                return self.mock_kms_stack.get_key(self.qkd_ksid)
-            except Exception as e:
-                log.debug("Error mocking GET KEY: %s", e)
-                raise e
+        starting_time = time.time()
 
-        # Step 1: Open socket connection
-        if not self._connect_socket_kms():
-            raise QkdError("Unable to establish connection to the KMS node.")
+        response = {}
+        status: Etsi004V2_1Status = Etsi004V2_1Status.UNKNOWN_ERROR
+        repeatable_statuses = [Etsi004V2_1Status.GK_INSUFFICIENT_KEY, Etsi004V2_1Status.GK_PEER_APP_NOT_CONNECTED]
 
-        # Step 2: Prepare the GET_KEY request
+        # Prepare the GET_KEY request
         get_key_request = {
             "command": "GET_KEY",
             "data": {
                 "key_stream_id": self.qkd_ksid,
-                "index": 0,
+                "index": self.get_key_index,
                 "metadata": {
                     "size": 46,  # Adjust this size based on actual metadata requirements
                     "buffer": "The metadata field is not used for the moment."
@@ -203,55 +168,49 @@ class QKDSource(KeySource):
             }
         }
 
-        # Step 4: Send GET_KEY request to the node
-        log.debug("Built GET KEY request for QKD Stack: %s", get_key_request)
-        self.kms_socket.sendall(json.dumps(get_key_request).encode("utf8"))
+        # Ask the QKD key provider for key
+        while time.time()-starting_time < timeout:
+            response = self._send_request_to_kms(get_key_request, timeout)
+            log.debug("Received the following GET_KEY response %s.", response)
 
-        # Step 5: Receive response from the node
-        response = self.kms_socket.recv(65057)
-        response_data = json.loads(response.decode("utf8"))
-        log.debug("Received GET KEY response from QKD stack.")
+            status = Etsi004V2_1Status(response.get("status", -1))
+            log.debug("Received GET KEY response from QKD stack with status %s.", status.name)
 
-        # Step 6: close the socket connection
-        self._close_socket()
+            if status not in repeatable_statuses:
+                break
 
-        # Step 7: Check the status in the response
-        status = response_data.get('status', -1)
-        if status != 0:
+            log.debug("Unable to get key but the status allows repeated operations. Repeating GET_KEY.")
+            time.sleep(0.1)
+
+
+        # Check if the operation was successful
+        if status != Etsi004V2_1Status.SUCCESSFUL:
             # Handle the error based on the status code
             check_status(status)  # This will raise the corresponding exception
 
-        # Step 8: Extract the key buffer from the response
-        key_buffer = response_data.get('key_buffer', None)
+        # Extract the key buffer from the response
+        key_buffer = response.get("key_buffer", None)
         if not key_buffer:
+            log.error("The response does not have a key buffer from which key can be extracted.")
             raise QkdError("ERROR in the GET_KEY response: No key_buffer found")
 
+        self.get_key_index += 1
         log.debug("GET KEY completed. Key Buffer: %s", key_buffer)
         return key_to_bytes(key_buffer)
 
+    ### Close ###
+
     def close(self) -> None:
-        """
-        Close the socket connection to the KMS node
+        """Implementes the close() method from KeySource
+
+        Sends the ETSI QKD 004 Close operation to the QKD key provider
+        so it stops generating keys for this source.
 
         Raises:
-            QKDException: If there is any failure during the connection or closing.
+            QkdError: If there is any failure during the closing operation.
         """
-        if self.mock_qkd:
-            # Use the mock QKD stack
-            try:
-                log.debug("Mocking close QKD module.")
-                self.mock_kms_stack.close_connection(self.qkd_ksid)
-                return
-            except Exception as e:
-                log.error("Error mocking CLOSE: %s", e)
-                raise e
 
-
-        # Step 1: Open socket connection
-        if not self._connect_socket_kms():
-            raise QkdError("Unable to establish connection to the KMS node.")
-
-        # Step 2: Create the close request
+        # Prepare the CLOSE request
         close_request = {
             "command": "CLOSE",
             "data": {
@@ -260,23 +219,13 @@ class QKDSource(KeySource):
         }
         log.debug("Built CLOSE request for QKD Stack: %s", close_request)
 
-        try:
-            # Step 3: Send CLOSE request to the node
-            self.kms_socket.sendall(json.dumps(close_request).replace("'", '"').encode("utf8"))
+        # Send the request and receive the response
+        response = self._send_request_to_kms(close_request)
+        log.debug("Received CLOSE response from QKD stack: %s", response)
 
-            # Step 4: Receive response from the node
-            response = self.kms_socket.recv(65057)
-            response_data = json.loads(response.decode("utf8"))
-            log.debug("Received CLOSE response from QKD stack: %s", response_data)
-
-            # Step 5: Close the socket connection
-            self._close_socket()
-
-            # Step 6: Check the status in the response
-            status = response_data.get('status', -1)
-            if status != 0:
-                # Handle the error based on the status code
-                check_status(status)  # This will raise the corresponding exception
-            log.debug("CLOSE Completed for qkd KSID: %s", self.qkd_ksid)
-        except Exception as e:
-            raise QkdError(f"Failed to close connection to QKD KMS node: {e}")
+        # Check the status in the response
+        status = Etsi004V2_1Status(response.get("status", -1))
+        if status != Etsi004V2_1Status.SUCCESSFUL:
+            # Handle the error based on the status code
+            check_status(status)  # This will raise the corresponding exception
+        log.debug("CLOSE Completed for qkd KSID: %s", self.qkd_ksid)

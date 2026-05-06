@@ -1,5 +1,8 @@
 # kdfix/utils/exceptions.py
 
+from hybridization_module.model.shared_enums import Etsi004V2_1Status
+
+
 class QkdError(Exception):
     """Base exception for QKD-related errors."""
     pass
@@ -41,7 +44,7 @@ class MetadataSizeError(QkdError):
     pass
 
 
-def check_status(status_code: int) -> None:
+def check_status(status_code: Etsi004V2_1Status) -> None:
     """
     Check the status code from the KMS response and raise appropriate exceptions.
 
@@ -51,23 +54,23 @@ def check_status(status_code: int) -> None:
     Raises:
         QKDException: Based on the status code.
     """
-    if status_code == 0:
+    if status_code == Etsi004V2_1Status.SUCCESSFUL:
         return  # Success, no error to raise
-    elif status_code == 1:
+    elif status_code == Etsi004V2_1Status.PEER_NOT_CONNECTED:
         raise PeerNotConnectedError("Connection successful, but peer is not connected.")
-    elif status_code == 2:
+    elif status_code == Etsi004V2_1Status.GK_INSUFFICIENT_KEY:
         raise InsufficientKeyError("GET_KEY failed due to insufficient key availability.")
-    elif status_code == 3:
+    elif status_code == Etsi004V2_1Status.GK_PEER_APP_NOT_CONNECTED:
         raise PeerApplicationNotConnectedError("GET_KEY failed because peer application is not connected.")
-    elif status_code == 4:
+    elif status_code == Etsi004V2_1Status.NO_QKD_AVAILABLE:
         raise NoQKDConnectionError("No QKD connection is available.")
-    elif status_code == 5:
+    elif status_code == Etsi004V2_1Status.OC_KSID_IN_USE:
         raise KSIDInUseError("OPEN_CONNECT failed because the KSID is already in use.")
-    elif status_code == 6:
+    elif status_code == Etsi004V2_1Status.TIMEOUT_ERROR:
         raise TimeoutError("The call failed due to the specified TIMEOUT.")
-    elif status_code == 7:
+    elif status_code == Etsi004V2_1Status.OC_QOS_COULD_NOT_BE_MET:
         raise QoSSettingsError("OPEN failed because requested QoS settings could not be met.")
-    elif status_code == 8:
+    elif status_code == Etsi004V2_1Status.GK_METADATA_SIZE_INSUFFICIENT:
         raise MetadataSizeError("GET_KEY failed because the metadata buffer size is insufficient.")
     else:
         raise QkdError(f"Unknown error with status code {status_code}.")
