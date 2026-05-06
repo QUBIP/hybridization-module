@@ -1,7 +1,15 @@
 # kdfix/utils/exceptions.py
 
-from hybridization_module.model.shared_enums import Etsi004V2_1Status
+from hybridization_module.model.shared_enums import Etsi004V2_1Status, KeyExtractionAlgorithm
 
+
+class KeyAlgorithmNotImplementedError(Exception):
+    """Exception for cases in which a key algorithm is known
+    but the current implementation does not support it."""
+
+    def __init__(self, key_algorithm: KeyExtractionAlgorithm) -> None:
+        self.message = f"The implementation of the current configuration does not support the algorithm {key_algorithm}."
+        super().__init__(self.message)
 
 class QkdError(Exception):
     """Base exception for QKD-related errors."""

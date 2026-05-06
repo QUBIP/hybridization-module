@@ -1,3 +1,4 @@
+import collections
 import hashlib
 from urllib.parse import parse_qs, urlparse
 
@@ -23,12 +24,28 @@ class OpenConnectUriParameters(BaseModel):
     destination_uuid: str
     hybrid_method: HybridizationMethod
     key_algorithms: list[KeyExtractionAlgorithm]
+    key_gen_requirements: collections.Counter[KeyExtractionAlgorithm]
 
 
 class OpenConnectRequest(BaseModel):
     source: str
     destination: str
     qos: OpenConnectQos
+
+    @staticmethod
+    def _extract_keysource_from_uri(parsed_qs: dict[str, list[str]], param_name: str) -> list[KeyExtractionAlgorithm]:
+        raw_parameter = parsed_qs.get(param_name, None)
+
+        if raw_parameter is None:
+            return []
+
+        query_key_sources = raw_parameter[0].split(",")
+        key_algorithms = []
+
+        for algorithm in query_key_sources:
+            key_algorithms.append(KeyExtractionAlgorithm(algorithm))
+
+        return key_algorithms
 
     def get_uri_parameters(self) -> OpenConnectUriParameters:
         # Parse URIs
@@ -44,17 +61,17 @@ class OpenConnectRequest(BaseModel):
         parsed_qs = parse_qs(parsed_source_uri.query)
         hybrid_method = HybridizationMethod(parsed_qs["hybridization"][0])
 
-        query_key_sources = parsed_qs["key_sources"][0].split(",")
-        key_algorithms = []
+        key_algorithms = self._extract_keysource_from_uri(parsed_qs, "req_key_sources")
+        key_gen_requirements = collections.Counter(key_algorithms)
 
-        for algorithm in query_key_sources:
-            key_algorithms.append(KeyExtractionAlgorithm(algorithm))
+        key_algorithms.extend(self._extract_keysource_from_uri(parsed_qs, "opt_key_sources"))
 
         uri_params = OpenConnectUriParameters(
             source_uuid=source_uuid,
             destination_uuid=destination_uuid,
             hybrid_method=hybrid_method,
-            key_algorithms=key_algorithms
+            key_algorithms=key_algorithms,
+            key_gen_requirements=key_gen_requirements
         )
         return uri_params
 

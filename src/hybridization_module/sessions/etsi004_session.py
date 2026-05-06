@@ -1,25 +1,23 @@
 #kdfix/interface/interface_etsi004.py
 
 
+import collections
 import logging
-import threading
 import uuid
 
 from hybridization_module.hybridization_functions.hmac import hmac_kdf
 from hybridization_module.hybridization_functions.xorhmac import xorhmac_kdf
 from hybridization_module.hybridization_functions.xoring import xoring_kdf
+from hybridization_module.key_generation.key_source_factory import KeySourceFactory
 from hybridization_module.key_generation.key_source_interface import KeySource
 from hybridization_module.key_generation.key_source_threads import (
-    handle_close_thread,
-    handle_get_key_thread,
-    handle_open_connect_thread,
+    KeySourceOperationHandler,
 )
-from hybridization_module.key_generation.sources.classic_dh_source import ClassicDiffieHellmanSource
-from hybridization_module.key_generation.sources.pqc_source import PQCSource
-from hybridization_module.key_generation.sources.qkd_source import QKDSource
 from hybridization_module.model.config import GeneralConfiguration, PeerInfo
-from hybridization_module.model.converters import KEY_ALGORITHM_TO_KEY_TYPE
-from hybridization_module.model.exceptions import PeerNotConnectedError
+from hybridization_module.model.exceptions import (
+    KeyAlgorithmNotImplementedError,
+    PeerNotConnectedError,
+)
 from hybridization_module.model.requests import (
     CloseRequest,
     GetKeyRequest,
@@ -31,7 +29,7 @@ from hybridization_module.model.shared_enums import (
     ConnectionRole,
     HybridizationMethod,
     KeyExtractionAlgorithm,
-    KeyType,
+    KeySourceOperation,
     PeerSessionType,
 )
 from hybridization_module.model.shared_types import NetworkAddress, PeerSessionReference
@@ -80,40 +78,19 @@ class Etsi004Session:
         ## Get the key sources
 
         key_sources: dict[str, KeySource] = {}
-        algorithm_appearances: dict[KeyExtractionAlgorithm, int] = {}
+        key_source_factory = KeySourceFactory(
+            peer_info=peer,
+            connection_role=connection_role,
+            peer_manager=peer_manager,
+            uri_params=uri_params,
+            qkd_address=node_config.qkd_address
+        )
 
         for key_algorithm in uri_params.key_algorithms:
-            key_type = KEY_ALGORITHM_TO_KEY_TYPE[key_algorithm]
-
-            # Track the number of times an algorithm has appeared
-            if key_algorithm in algorithm_appearances:
-                algorithm_appearances[key_algorithm] += 1
-            else:
-                algorithm_appearances[key_algorithm] = 0
-
-
-            if key_type == KeyType.QKD:
-                key_source = QKDSource(uri_params, node_config.qkd_address)
-
-            elif key_type == KeyType.PQC:
-                key_source = PQCSource(
-                    peer_manager=peer_manager,
-                    peer_address=peer.address,
-                    role=connection_role,
-                    kem_algorithm=key_algorithm,
-                    kem_appearance_index=algorithm_appearances[key_algorithm]
-                )
-
-            elif key_type == KeyType.CLASSIC_DIFFIE_HELLMAN:
-                key_source = ClassicDiffieHellmanSource(
-                    peer_manager=peer_manager,
-                    peer_address=peer.address,
-                    role=connection_role,
-                    appearance_index=algorithm_appearances[key_algorithm]
-                )
-
-            else:
-                log.error("The key type %s (obtained from the algorithm %s) is not supported.", key_type, key_algorithm)
+            try:
+                key_source = key_source_factory.build_key_source(key_algorithm)
+            except KeyAlgorithmNotImplementedError:
+                log.error("The algorithm %s is currently not supported.", key_algorithm)
                 continue
 
             log.info("Adding the algorithm %s as the key_source %s", key_algorithm, key_source.get_id())
@@ -130,10 +107,24 @@ class Etsi004Session:
         self.role: ConnectionRole = connection_role
         self.peer: PeerInfo = peer
 
+        self.session_id: str = ""
         self.qos: OpenConnectQos = None
         self.key_sources: dict[str, KeySource] = key_sources
         self.hybrid_method: HybridizationMethod = uri_params.hybrid_method
+        self.key_algorithms: list[KeyExtractionAlgorithm] = uri_params.key_algorithms
+        self.key_gen_requirements: collections.Counter[KeyExtractionAlgorithm] = uri_params.key_gen_requirements
         log.debug("Etsi004Session initialized.")
+
+
+    ### General support methods ###
+
+    def _do_results_meet_requirements(self, succesful_ids: list[int]) -> bool:
+
+        succesful_algorithm = []
+        for source_id in succesful_ids:
+            succesful_algorithm.append(self.key_algorithms[source_id])
+
+        return self.key_gen_requirements <= collections.Counter(succesful_algorithm)
 
     ### Open Connect ###
 
@@ -179,30 +170,24 @@ class Etsi004Session:
             log.error("Failed to share ksid with %s: %s", self.peer.address, e)
             return {"status": 1, "message": str(e)}
 
+        self.session_id = hybrid_ksid
 
-        # Initiate arrays for threading flow
-        threads: list[threading.Thread] = []
-        results = {}
-        results_lock = threading.Lock()
-
-        for key_source_id, key_source in self.key_sources.items():
-            log.debug("Starting OPEN_CONNECT thread for %s", key_source.get_id())
-            oc_thread = threading.Thread(
-                target=handle_open_connect_thread,
-                args=(key_source, hybrid_ksid, self.qos, results, results_lock),
-                name=key_source_id[:12],
-            )
-            oc_thread.start()
-            threads.append(oc_thread)
-
-        for t in threads:
-            t.join()
-            if t.is_alive():
-                log.warning("Thread %s exceeded timeout and is still running.", t.name)
+        # Run the open_connect thread for all the key sources
+        key_operation_handler = KeySourceOperationHandler()
+        key_operation_handler.start_threads(
+            self.session_id,
+            list(self.key_sources.values()),
+            KeySourceOperation.OPEN_CONNECT,
+            (hybrid_ksid, self.qos))
+        results = key_operation_handler.get_results()
 
         if not results:
             log.error("None of the sources could open connect, sending error response to agent.")
             return {"status": 1, "message": "None of the key sources could open connect."}
+
+        if not self._do_results_meet_requirements(list(results.keys())):
+            log.error("Failed to fetch enough keys to meet the following requirements %s.", dict(self.key_gen_requirements))
+            return {"status": 1, "message": "Failed to fetch the required keys from the sources."}
 
         failed_key_sources_ids = []
         for key_source_id, key_source in self.key_sources.items():
@@ -230,30 +215,19 @@ class Etsi004Session:
             dict: Response with status and key buffer.
         """
 
-        # Initiate arrays for threading flow
-        threads: list[threading.Thread] = []
-        results = {}
-        results_lock = threading.Lock()
-
-        for key_source_id, key_source in self.key_sources.items():
-            log.debug("Starting GET_KEY thread for %s", key_source.get_id())
-            qk_thread = threading.Thread(
-                target=handle_get_key_thread,
-                args=(key_source, results, results_lock),
-                name=key_source_id[:12],
-            )
-            qk_thread.start()
-            threads.append(qk_thread)
-
-        for t in threads:
-            t.join()
-            if t.is_alive():
-                log.warning("Thread %s exceeded timeout and is still running.", t.name)
+        # Run the get_key thread for all the key sources
+        key_operation_handler = KeySourceOperationHandler()
+        key_operation_handler.start_threads(self.session_id, list(self.key_sources.values()), KeySourceOperation.GET_KEY, ())
+        results = key_operation_handler.get_results()
 
         # If no keys were fetched, return an error
         if not results:
             log.error("Failed to fetch any keys from sources. Aborting operation")
             return {"status": 1, "message": "Failed to fetch any keys from sources"}
+
+        if not self._do_results_meet_requirements(list(results.keys())):
+            log.error("Failed to fetch enough keys to meet the following requirements %s.", dict(self.key_gen_requirements))
+            return {"status": 1, "message": "Failed to fetch the required keys from the sources."}
 
         log.debug("Fetched key dict: %s", results)
         keys = list(results.values())
@@ -309,21 +283,9 @@ class Etsi004Session:
             dict: Response with status.
         """
 
-        threads: list[threading.Thread] = []
-
-        for key_source_id, key_source in self.key_sources.items():
-            log.debug("Starting CLOSE thread for %s", key_source.get_id())
-            cl_thread = threading.Thread(
-                target=handle_close_thread,
-                args=(key_source ,),
-                name=key_source_id[:12],
-            )
-            cl_thread.start()
-            threads.append(cl_thread)
-
-        for t in threads:
-            t.join()
-            if t.is_alive():
-                log.warning("Thread %s exceeded timeout and is still running.", t.name)
+        # Run the close thread for all the key sources
+        key_operation_handler = KeySourceOperationHandler()
+        key_operation_handler.start_threads(self.session_id, list(self.key_sources.values()), KeySourceOperation.CLOSE, ())
+        key_operation_handler.get_results()
 
         return {"status" : 0}

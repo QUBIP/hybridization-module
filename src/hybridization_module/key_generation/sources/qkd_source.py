@@ -4,7 +4,6 @@ import json
 import logging
 import socket
 import time
-from uuid import uuid4
 
 from hybridization_module.key_generation.key_source_interface import KeySource
 from hybridization_module.model.exceptions import QkdError, check_status
@@ -21,16 +20,18 @@ log = logging.getLogger(__name__)
 
 class QKDSource(KeySource):
     def __init__(self,
+        source_id: int,
         uri_params: OpenConnectUriParameters,
         qkd_node_address: NetworkAddress,
     ) -> None:
         """Initialize the QKD source preparing everything to send ETSI QKD 004 requests to the key provider.
 
         Args:
+            source_id (int): The number that identifies the the source in the session.
             uri_params (OpenConnectUriParameters): The parameters extracted from the uris of the open connect
             qkd_node_address (NetworkAddress): The network address of the sever that will provide qkd key.
         """
-        self.id: str = f"{self.get_key_type()}-{uuid4()}"
+        self.id: int = source_id
         log.debug("Initializing QKD source with id: %s", self.id)
 
         self.qkd_node_address: NetworkAddress = qkd_node_address
@@ -47,7 +48,7 @@ class QKDSource(KeySource):
     def get_key_type(cls) -> KeyType:
         return KeyType.QKD
 
-    def get_id(self) -> str:
+    def get_id(self) -> int:
         return self.id
 
     ### Supporting methods ###

@@ -1,51 +1,102 @@
 import logging
 import threading
+from typing import Callable
 
 from hybridization_module.key_generation.key_source_interface import KeySource
 from hybridization_module.model.requests import OpenConnectQos
+from hybridization_module.model.shared_enums import KeySourceOperation
 
 log = logging.getLogger(__name__)
 
-def handle_open_connect_thread(
+### Key source handlers ###
+
+def _handle_open_connect_thread(
     source: KeySource,
+    session_id: str,
+    results_dict: dict[str, bool],
+    results_lock: threading.Lock,
     hybrid_ksid: str,
     qos: OpenConnectQos,
-    results_dict: dict,
-    results_lock: threading.Lock
 ) -> None:
 
     source_id = source.get_id()
     try:
-        log.info("Attempting to OPEN CONNECTION with %s...", source_id)
+        log.info("Attempting to OPEN CONNECT source %s of session %s...", source_id, session_id)
         source.open_connect(hybrid_ksid, qos)
-        log.info("OPEN CONNECT succesful at %s.", source_id)
+        log.info("OPEN CONNECT succesful at source %s of session %s.", source_id, session_id)
 
         with results_lock:
             results_dict[source_id] = True
 
     except Exception as e:
-        log.error("Failed OPEN CONNECT in %s: %s", source_id, e)
+        log.error("Failed OPEN CONNECT source %s of session %s: %s", source_id, session_id, e)
 
-def handle_get_key_thread(source: KeySource, results_dict: dict, results_lock: threading.Lock) -> None:
+def _handle_get_key_thread(source: KeySource, session_id: str, results_dict: dict[str, bytes], results_lock: threading.Lock) -> None:
 
     source_id = source.get_id()
     try:
-        log.info("Attempting to GET KEY from the %s source...", source_id)
+        log.info("Attempting to GET KEY from source %s of session %s...", source_id, session_id)
         result = source.get_key()
-        log.info("Obtained key from %s source.", source_id)
+        log.info("Obtained key from source %s of session %s.", source_id, session_id)
 
         with results_lock:
             results_dict[source_id] = result
 
     except Exception as e:
-        log.error("Failed GET KEY from %s: %s", source_id, e)
+        log.error("Failed GET KEY from source %s of session %s: %s", source_id, session_id, e)
 
-def handle_close_thread(source: KeySource) -> None:
+def _handle_close_thread(source: KeySource, session_id: str, results_dict: dict[str, bytes], results_lock: threading.Lock) -> None:
 
     source_id = source.get_id()
     try:
-        log.info("Attempting to CLOSE the %s source...", source_id)
+        log.info("Attempting to CLOSE source %s of session %s...", source_id, session_id)
         source.close()
-        log.info("Source %s closed.", source_id)
+        log.info("Source %s of session %s closed.", source_id, session_id)
     except Exception as e:
-        log.error("Failed CLOSE from %s: %s", source_id, e)
+        log.error("Failed to CLOSE source %s of session %s: %s", source_id, session_id, e)
+
+### Thread management ###
+
+class KeySourceOperationHandler():
+
+    _KEY_OPERATION_HANDLERS: dict[KeySourceOperation, Callable] = {
+        KeySourceOperation.OPEN_CONNECT : _handle_open_connect_thread,
+        KeySourceOperation.GET_KEY : _handle_get_key_thread,
+        KeySourceOperation.CLOSE : _handle_close_thread
+    }
+
+    def __init__(self) -> None:
+        self._threads: list[threading.Thread] = []
+        self._results: dict[str, bytes] = {}
+        self._results_lock = threading.Lock()
+
+
+    def start_threads(
+        self,
+        session_id: str,
+        key_sources: list[KeySource],
+        operation: KeySourceOperation,
+        additional_args: tuple
+    ) -> None:
+
+        thread_operation = self._KEY_OPERATION_HANDLERS[operation]
+
+        for source in key_sources:
+            key_source_id = source.get_id()
+            thread_name = f"{source.get_key_type()}-{session_id[:6]}-{key_source_id}"
+            args = [source, session_id, self._results, self._results_lock]
+            args.extend(additional_args)
+            thread = threading.Thread(target=thread_operation, args=args, name=thread_name)
+
+            log.debug("Starting %s thread for %s", operation, key_source_id)
+            thread.start()
+            self._threads.append(thread)
+
+    def get_results(self, timeout: int = 10) -> dict[str, bytes]:
+
+        for t in self._threads:
+            t.join(timeout=timeout)
+            if t.is_alive():
+                log.warning("Thread %s exceeded timeout and is still running.", t.name)
+
+        return self._results

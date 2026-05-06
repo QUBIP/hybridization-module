@@ -2,7 +2,6 @@
 
 import logging
 import socket
-from uuid import uuid4
 
 from Crypto.Hash import SHAKE128
 from Crypto.Protocol import DH
@@ -12,7 +11,6 @@ from hybridization_module.key_generation.key_source_interface import KeySource
 from hybridization_module.model.requests import OpenConnectQos
 from hybridization_module.model.shared_enums import (
     ConnectionRole,
-    KeyExtractionAlgorithm,
     KeyType,
     PeerSessionType,
 )
@@ -25,39 +23,38 @@ log = logging.getLogger(__name__)
 class ClassicDiffieHellmanSource(KeySource):
     def __init__(
         self,
+        source_id: int,
         peer_manager: PeerConnectionManager,
         peer_address: NetworkAddress,
         role: ConnectionRole,
-        appearance_index: int = 0,
         ) -> None:
         """
         Initializes the Diffie-Hellman source.
 
         Args:
+            source_id (int): The number that identifies the the source in the session.
             peer_manager (PeerConnectionManager): The peer connection manager of the hybridization module.
             peer_addres (NetworkAddress): The address of the hybridization with which the key is going to be generated.
             role (ConnectionRole): The role the local hybridization module is going to take in the connection.
-            appearance_index (int): The number of ClassicDiffieHellmanSource in the session when this source was created.
         """
-        self.id: str = f"{self.get_key_type()}-{uuid4()}"
+        self.id: str = source_id
         log.debug("Initializing Classic Diffie-Hellman source with id: %s", self.id)
 
         self.peer_manager: PeerConnectionManager = peer_manager
         self.peer_address: NetworkAddress = peer_address
-        self.appearance_index: int = appearance_index
         self.role: ConnectionRole = role
         self.key_stream_id: str = None
         self.secure_socket: socket.socket = None
 
         log.debug("Configuration loaded:")
+        log.debug("ID=%s", self.id)
         log.debug("Role=%s", role)
-        log.debug("Appearance_index=%s", self.appearance_index)
 
     @classmethod
     def get_key_type(cls) -> KeyType:
         return KeyType.CLASSIC_DIFFIE_HELLMAN
 
-    def get_id(self) -> str:
+    def get_id(self) -> int:
         return self.id
 
     ### Open Connect ###
@@ -68,7 +65,7 @@ class ClassicDiffieHellmanSource(KeySource):
         Starts the socket connection between the peers so that they can exchange Diffie-Hellman public keys.
         """
 
-        peer_session_id = PeerSessionReference.get_key_exchange_session_id(KeyExtractionAlgorithm.DIFFIE_HELLMAN, self.appearance_index, hybrid_ksid)
+        peer_session_id = PeerSessionReference.get_key_exchange_session_id(hybrid_ksid, self.id)
         peer_session_ref = PeerSessionReference(type=PeerSessionType.KEY_EXCHANGE, id=peer_session_id)
         self.secure_socket = self.peer_manager.connect_peer(peer_session_ref, self.role, self.peer_address)
         self.key_stream_id = hybrid_ksid

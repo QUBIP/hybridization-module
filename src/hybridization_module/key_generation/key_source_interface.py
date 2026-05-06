@@ -14,11 +14,11 @@ class KeySource(ABC):
         """Returns the kind of key (QKD, PQC, etc) the source produces."""
 
     @abstractmethod
-    def get_id(self) -> str:
+    def get_id(self) -> int:
         """Returns the id of the source, once the source is created the id cannot change.
 
         Returns:
-            str: id of the source instance (key_type)-(uuid of the source).
+            int: The number that identifies the the source in the session.
         """
 
     @abstractmethod

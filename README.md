@@ -393,8 +393,8 @@ Example of `open_connect_request.json` (for node `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaa
 {
     "command": "OPEN_CONNECT",
     "data": {
-        "source": "hybrid://SPI_1@aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?hybridization=xoring&key_sources=ML-KEM-512,QKD",
-        "destination": "hybrid://SPI_1@bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb?hybridization=xoring&key_sources=ML-KEM-512,QKD",
+        "source": "hybrid://SPI_1@aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa?hybridization=xoring&req_key_sources=ML-KEM-1024&opt_key_sources=QKD",
+        "destination": "hybrid://SPI_1@bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb?hybridization=xoring&req_key_sources=ML-KEM-1024&opt_key_sources=QKD",
         "qos": {
             "key_chunk_size": 32,
             "max_bps": 32,
@@ -434,7 +434,12 @@ The `data` field contains the core details required for the connection and key e
 
     + `hybridization`: Specifies the hybridization method. See all the options [here](#hybridization-methods).
 
-    +  `key_sources`: Specifies the key sources (QKD, PQC algorithms, etc) from which the key is going to be extracted. See all the options [here](#key-sources).
+    + `req_key_sources`: Specifies the key sources (QKD, pqc algorithms, etc) from which the key must be extracted. If any of these key sources fail the HM will not provide key.
+
+    + `opt_key_sources`: Specifies the key sources (QKD, pqc algorithm, etc) that are optional in the key extraction process. The HM will try to the best of its ability to get keys from these sources, but it will continue without them if they fail. This parameter provides increased availability at the cost of security unreliability.
+
+    For every key source you specify the HM will generate an individual key to then hybridize it (There is no limit to the number of sources you can specify and it allows duplicates). See all the options [here](#key-sources).
+
 
 - **QoS (Quality of Service)**: Describes the characteristics of the requested key. Currently the only qos that is taken into account is the key_chunk_size
   * `key_chunk_size`: The size of the key buffer in bytes.
@@ -501,6 +506,10 @@ While the key extraction process is usually simplified in Quantum Key Distributi
 - **FrodoKEM-640-SHAKE**
 - **FrodoKEM-976-SHAKE**
 - **FrodoKEM-1344-SHAKE**
+
+<br>
+
+- **Diffie-Hellman**
 
 ### **Hybridization methods**
 

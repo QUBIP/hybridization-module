@@ -47,6 +47,11 @@ class KeyType(StrEnum):
     PQC = "PQC"
     CLASSIC_DIFFIE_HELLMAN = "DH"
 
+class KeySourceOperation(StrEnum):
+    OPEN_CONNECT = "OPEN_CONNECT"
+    GET_KEY = "GET_KEY"
+    CLOSE = "CLOSE"
+
 
 ## Query parameters ##
 
